@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>0itocore-gates-telegram — Gate Bidirecional</title>
+  <style>
+    :root { --bg:#0d1117; --surface:#161b22; --border:#30363d; --txt:#e6edf3; --muted:#8b949e; --acc:#2f81f7; --ok:#3fb950; --warn:#d29922; --err:#f85149; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--txt); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding:20px; }
+    .wrap { max-width:1080px; margin:0 auto; display:grid; gap:16px; }
+    header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--border); padding-bottom:14px; }
+    h1 { font-size:1.25rem; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .badge { font-size:0.74rem; padding:3px 9px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--muted); font-weight:600; }
+    .badge-ok { border-color:rgba(63,185,80,.5); color:var(--ok); background:rgba(63,185,80,.12); }
+    .badge-err { border-color:rgba(248,81,73,.5); color:var(--err); background:rgba(248,81,73,.12); }
+    .links { display:flex; gap:8px; flex-wrap:wrap; }
+    .links a, .btn { color:var(--txt); text-decoration:none; font-size:0.82rem; padding:6px 11px; border:1px solid var(--border); border-radius:6px; background:#21262d; cursor:pointer; }
+    .btn-primary { background:#238636; border-color:rgba(240,246,252,.1); color:#fff; font-weight:600; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:15px; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+    .field { flex:1; min-width:140px; }
+    label { display:block; font-size:0.74rem; color:var(--muted); margin-bottom:4px; }
+    input, select { width:100%; padding:7px 9px; background:var(--bg); border:1px solid var(--border); border-radius:6px; color:var(--txt); font-size:0.84rem; }
+    table { width:100%; border-collapse:collapse; font-size:0.82rem; margin-top:10px; }
+    th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); font-size:0.72rem; text-transform:uppercase; }
+    code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:0.79rem; background:rgba(110,118,129,.2); padding:2px 5px; border-radius:4px; }
+    .muted { color:var(--muted); font-size:0.82rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>✈️ 0itocore-gates-telegram <span id="ver-badge" class="badge">v0.1.0</span> <span id="tok-badge" class="badge badge-err">Token não configurado</span></h1>
+        <div class="muted" style="margin-top:4px;">Gate bidirecional declarativo — Canais Lógicos, Alarmes, Botões Interativos, Prompt Reply, Allowlist &amp; Roteamento</div>
+      </div>
+      <div class="links">
+        <a href="skill.md" target="_blank">🤖 SKILL.md (IA)</a>
+        <a href="docs" target="_blank">📖 Docs</a>
+        <a href="https://github.com/eijuito/0itocore-gates-telegram" target="_blank">GitHub ↗</a>
+        <button class="btn" onclick="refreshAll()">↻ Atualizar</button>
+      </div>
+    </header>
+
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px;">🔑 Bot Token (Salvo no <code>0itocore-gates-secrets</code>)</div>
+      <div class="row">
+        <div class="field"><label>Telegram Bot Token (@BotFather)</label><input id="bot-tok" type="password" placeholder="123456789:AAH..." /></div>
+        <button class="btn btn-primary" onclick="saveToken()">Salvar no Cofre</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px;">📢 Canais Lógicos de Saída (Mapeamento Contexto → Chat ID)</div>
+      <div class="row">
+        <div class="field"><label>Canal Lógico</label><input id="ch-name" placeholder="alerts.critical" /></div>
+        <div class="field"><label>Chat ID (usuário ou grupo)</label><input id="ch-id" type="number" placeholder="-100123456789" /></div>
+        <div class="field" style="max-width:140px;"><label>Thread ID (opcional)</label><input id="ch-thr" type="number" placeholder="" /></div>
+        <button class="btn btn-primary" onclick="saveChannel()">Salvar Canal</button>
+      </div>
+      <table>
+        <thead><tr><th>Canal Lógico</th><th>Chat ID</th><th>Thread</th><th>Ação</th></tr></thead>
+        <tbody id="ch-body"><tr><td colspan="4" class="muted">Carregando...</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px;">🛡️ Allowlist de Segurança (Remetentes / Chats Autorizados)</div>
+      <div class="row">
+        <div class="field"><label>User ID ou Chat ID</label><input id="al-id" type="number" placeholder="123456789" /></div>
+        <div class="field" style="max-width:150px;"><label>Perfil</label><select id="al-role"><option value="owner">owner</option><option value="family">family</option><option value="readonly">readonly</option></select></div>
+        <div class="field"><label>Rótulo</label><input id="al-label" placeholder="Eiji (Celular)" /></div>
+        <button class="btn btn-primary" onclick="saveAllow()">Autorizar</button>
+      </div>
+      <table>
+        <thead><tr><th>Entity ID</th><th>Perfil</th><th>Rótulo</th><th>Ação</th></tr></thead>
+        <tbody id="al-body"><tr><td colspan="4" class="muted">Carregando...</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px;">🔀 Regras de Roteamento de Entrada (Telegram → 0itonexus)</div>
+      <div class="row">
+        <div class="field"><label>Comando (opcional)</label><input id="rt-cmd" placeholder="/status" /></div>
+        <div class="field"><label>Chat ID (opcional)</label><input id="rt-chat" type="number" /></div>
+        <div class="field"><label>Fila Destino (target_service)</label><input id="rt-target" placeholder="personal-orchestrator" /></div>
+        <div class="field"><label>Tópico Nexus</label><input id="rt-topic" placeholder="telegram.command.status" /></div>
+        <button class="btn btn-primary" onclick="saveRoute()">Adicionar Regra</button>
+      </div>
+      <table>
+        <thead><tr><th>Comando</th><th>Chat ID</th><th>Fila Destino</th><th>Tópico</th><th>Ação</th></tr></thead>
+        <tbody id="rt-body"><tr><td colspan="5" class="muted">Carregando...</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px;">🧪 Testar Envio</div>
+      <div class="row">
+        <div class="field"><label>Canal Lógico</label><input id="t-ch" value="alerts.critical" /></div>
+        <div class="field" style="max-width:140px;"><label>Severidade</label><select id="t-sev"><option value="info">info</option><option value="warn">warn</option><option value="critical">critical</option><option value="alarm">alarm</option></select></div>
+        <div class="field"><label>Mensagem</label><input id="t-txt" value="Teste 0itocore-gates-telegram OK!" /></div>
+        <button class="btn btn-primary" onclick="testSend()">Enviar Teste</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function refreshAll() {
+      const [hR, cR, aR, rR] = await Promise.all([
+        fetch('health'), fetch('api/v1/admin/channels'), fetch('api/v1/admin/allowlist'), fetch('api/v1/admin/routes')
+      ]);
+      const h = await hR.json();
+      const chs = (await cR.json()).channels || [];
+      const als = (await aR.json()).allowlist || [];
+      const rts = (await rR.json()).routes || [];
+
+      document.getElementById('ver-badge').textContent = 'v' + (h.version || '0.1.0');
+      const tb = document.getElementById('tok-badge');
+      tb.className = 'badge ' + (h.token_configured ? 'badge-ok' : 'badge-err');
+      tb.textContent = h.token_configured ? `Bot Token OK (${h.token_backend})` : 'Token não configurado';
+
+      document.getElementById('ch-body').innerHTML = chs.length ? chs.map(c => `<tr>
+        <td><code>${c.channel}</code></td><td>${c.chat_id}</td><td>${c.thread_id ?? '-'}</td>
+        <td><button class="btn" onclick="delCh('${c.channel}')">🗑</button></td>
+      </tr>`).join('') : '<tr><td colspan="4" class="muted">Nenhum canal configurado.</td></tr>';
+
+      document.getElementById('al-body').innerHTML = als.length ? als.map(a => `<tr>
+        <td><code>${a.entity_id}</code></td><td>${a.role}</td><td>${a.label || '-'}</td>
+        <td><button class="btn" onclick="delAl(${a.entity_id})">🗑</button></td>
+      </tr>`).join('') : '<tr><td colspan="4" class="muted">Allowlist vazia (todas as mensagens de entrada serão bloqueadas).</td></tr>';
+
+      document.getElementById('rt-body').innerHTML = rts.length ? rts.map(r => `<tr>
+        <td><code>${r.match_command || '*'}</code></td><td>${r.match_chat_id ?? '*'}</td>
+        <td><code>${r.target_service}</code></td><td><code>${r.topic}</code></td>
+        <td><button class="btn" onclick="delRt('${r.route_id}')">🗑</button></td>
+      </tr>`).join('') : '<tr><td colspan="5" class="muted">Nenhuma regra de roteamento cadastrada.</td></tr>';
+    }
+
+    async function saveToken() {
+      const r = await fetch('api/v1/admin/token', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ bot_token: document.getElementById('bot-tok').value.trim() }) });
+      if (r.ok) { document.getElementById('bot-tok').value = ''; alert('Token salvo com sucesso!'); refreshAll(); } else alert(await r.text());
+    }
+    async function saveChannel() {
+      const thr = document.getElementById('ch-thr').value.trim();
+      await fetch('api/v1/admin/channels', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ channel: document.getElementById('ch-name').value.trim(), chat_id: parseInt(document.getElementById('ch-id').value, 10), thread_id: thr ? parseInt(thr, 10) : null }) });
+      refreshAll();
+    }
+    async function delCh(c) { await fetch(`api/v1/admin/channels/${encodeURIComponent(c)}`, { method:'DELETE' }); refreshAll(); }
+    async function saveAllow() {
+      await fetch('api/v1/admin/allowlist', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ entity_id: parseInt(document.getElementById('al-id').value, 10), role: document.getElementById('al-role').value, label: document.getElementById('al-label').value.trim() }) });
+      refreshAll();
+    }
+    async function delAl(id) { await fetch(`api/v1/admin/allowlist/${id}`, { method:'DELETE' }); refreshAll(); }
+    async function saveRoute() {
+      const ch = document.getElementById('rt-chat').value.trim();
+      const cmd = document.getElementById('rt-cmd').value.trim();
+      await fetch('api/v1/admin/routes', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ match_command: cmd || null, match_chat_id: ch ? parseInt(ch, 10) : null, target_service: document.getElementById('rt-target').value.trim(), topic: document.getElementById('rt-topic').value.trim() }) });
+      refreshAll();
+    }
+    async function delRt(id) { await fetch(`api/v1/admin/routes/${encodeURIComponent(id)}`, { method:'DELETE' }); refreshAll(); }
+    async function testSend() {
+      const r = await fetch('api/v1/send', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ channel: document.getElementById('t-ch').value.trim(), severity: document.getElementById('t-sev').value, text: document.getElementById('t-txt').value }) });
+      alert(await r.text());
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>

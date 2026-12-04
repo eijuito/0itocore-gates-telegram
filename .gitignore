@@ -1,0 +1,10 @@
+target/
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
+.env
+*.key
+*.keyx
+*.pem
