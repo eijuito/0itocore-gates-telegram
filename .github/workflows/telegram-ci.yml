@@ -78,59 +78,93 @@ jobs:
           repository: 'eijuito/eijuito.github.io'
           token: ${{ secrets.VAULT_DEPLOY_TOKEN }}
           path: 'public-vault'
-      - name: Sincronizar Artefatos e catalog.json
+      - name: Publicar Binários no GitHub Releases, Metadados Leves e Notificar upd.eiju.org
+        env:
+          GH_TOKEN: ${{ secrets.VAULT_DEPLOY_TOKEN }}
+          RELEASEHUB_PUBLISH_TOKEN: ${{ secrets.RELEASEHUB_PUBLISH_TOKEN }}
         run: |
           PKG_VER=$(grep '^version =' Cargo.toml | head -n1 | cut -d'"' -f2)
+          PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           REPO_NAME="0itocore-gates-telegram"
+          TAG_NAME="${REPO_NAME}-v${PKG_VER}"
+          BASE_DL="https://github.com/eijuito/eijuito.github.io/releases/download/${TAG_NAME}"
+
+          LIN_SHA=$(sha256sum build/0itocore-gates-telegram | awk '{print $1}')
+          WIN_SHA=$(sha256sum build/0itocore-gates-telegram.exe | awk '{print $1}')
+          LIN_SZ=$(stat -c%s build/0itocore-gates-telegram)
+          WIN_SZ=$(stat -c%s build/0itocore-gates-telegram.exe)
+
+          # 1. Publica binários nos GitHub Releases (fora da branch main / Pages!)
+          gh release create "$TAG_NAME" \
+            build/0itocore-gates-telegram \
+            build/0itocore-gates-telegram.exe \
+            --repo eijuito/eijuito.github.io \
+            --title "$REPO_NAME v$PKG_VER" \
+            --notes "Release automatizado de $REPO_NAME v$PKG_VER (Linux x64, Windows x64)" \
+            || gh release upload "$TAG_NAME" \
+            build/0itocore-gates-telegram \
+            build/0itocore-gates-telegram.exe \
+            --repo eijuito/eijuito.github.io --clobber
+
+          # 2. Apenas metadados leves na branch main
           TARGET_DIR="public-vault/repo/$REPO_NAME"
           mkdir -p "$TARGET_DIR"
-          cp -r build/* "$TARGET_DIR/"
-          (cd "$TARGET_DIR" && sha256sum 0itocore-gates-telegram 0itocore-gates-telegram.exe > SHA256SUMS)
+          [ -f README.md ] && cp README.md "$TARGET_DIR/README.md"
+          [ -f SKILL.md ] && cp SKILL.md "$TARGET_DIR/SKILL.md"
+          printf "%s  0itocore-gates-telegram\n%s  0itocore-gates-telegram.exe\n" \
+            "$LIN_SHA" "$WIN_SHA" > "$TARGET_DIR/SHA256SUMS"
 
           if [ ! -f "$TARGET_DIR/index.html" ] && [ -f "public-vault/repo/template-repo/index.html" ]; then
             cp public-vault/repo/template-repo/index.html "$TARGET_DIR/index.html"
             sed -i "s/\[NOME_DO_REPOSITORIO\]/$REPO_NAME/g" "$TARGET_DIR/index.html"
           fi
 
-          LIN_SHA=$(sha256sum "$TARGET_DIR/0itocore-gates-telegram" | awk '{print $1}')
-          WIN_SHA=$(sha256sum "$TARGET_DIR/0itocore-gates-telegram.exe" | awk '{print $1}')
-
-          python3 - <<PY
-          import json, datetime
-          cat_path = "public-vault/repo/catalog.json"
-          with open(cat_path, "r", encoding="utf-8") as f:
-              data = json.load(f)
-          data["updated_at"] = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
-          entry = {
-              "id": "0itocore-gates-telegram",
-              "name": "Telegram Gate (Bidirecional Declarativo)",
-              "pillar": "core",
-              "kind": "plugin",
-              "version": "${PKG_VER}",
-              "description": "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lógicos, alarmes, botões interativos, prompt_reply, allowlist e roteamento sem alterar código",
-              "windows_x64_url": "https://eijuito.github.io/repo/0itocore-gates-telegram/0itocore-gates-telegram.exe",
-              "windows_x64_sha256": "${WIN_SHA}",
-              "linux_x64_url": "https://eijuito.github.io/repo/0itocore-gates-telegram/0itocore-gates-telegram",
-              "linux_x64_sha256": "${LIN_SHA}"
-          }
-          plugins = data.get("plugins", [])
-          found = False
-          for i, p in enumerate(plugins):
-              if p.get("id") == entry["id"]:
-                  plugins[i] = entry
-                  found = True
-                  break
-          if not found:
-              plugins.append(entry)
-          data["plugins"] = plugins
-          with open(cat_path, "w", encoding="utf-8") as f:
-              json.dump(data, f, indent=2, ensure_ascii=False)
-          PY
+          CATALOG_FILE="public-vault/repo/catalog.json"
+          jq --arg ver "$PKG_VER" \
+             --arg pub "$PUB_DATE" \
+             --arg base "$BASE_DL" \
+             --arg win_sha "$WIN_SHA" \
+             --arg lin_sha "$LIN_SHA" \
+             '.updated_at = $pub |
+              .plugins = ([.plugins[] | select(.id != "0itocore-gates-telegram")] + [{
+                "id": "0itocore-gates-telegram",
+                "name": "Telegram Gate (Bidirecional Declarativo)",
+                "pillar": "core",
+                "kind": "plugin",
+                "version": $ver,
+                "description": "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lógicos, alarmes, botões interativos, prompt_reply, allowlist e roteamento sem alterar código",
+                "windows_x64_url": ($base + "/0itocore-gates-telegram.exe"),
+                "windows_x64_sha256": $win_sha,
+                "linux_x64_url": ($base + "/0itocore-gates-telegram"),
+                "linux_x64_sha256": $lin_sha
+              }])' "$CATALOG_FILE" > "${CATALOG_FILE}.tmp" && mv "${CATALOG_FILE}.tmp" "$CATALOG_FILE"
 
           cd public-vault
           git config user.name "AI Vault Bot"
           git config user.email "bot@eijuito.github.io"
           git add "repo/0itocore-gates-telegram" "repo/catalog.json"
-          git commit -m "chore(vault): publicar artefatos 0itocore-gates-telegram v${PKG_VER} (Linux & Windows)" || echo "Sem mudancas"
+          git commit -m "chore(vault): publicar metadados 0itocore-gates-telegram v${PKG_VER} (binários em GitHub Releases)" || echo "Sem mudancas"
           git pull --rebase origin main
           git push origin main
+
+          # 3. Notifica Control Plane permanente (https://upd.eiju.org)
+          if [ -n "$RELEASEHUB_PUBLISH_TOKEN" ]; then
+            PAYLOAD=$(jq -n \
+              --arg ver "$PKG_VER" --arg base "$BASE_DL" \
+              --arg lin_sha "$LIN_SHA" --argjson lin_sz "$LIN_SZ" \
+              --arg win_sha "$WIN_SHA" --argjson win_sz "$WIN_SZ" \
+              '{
+                app_id: "0itocore-gates-telegram",
+                name: "Telegram Gate (Bidirecional Declarativo)",
+                pillar: "core", kind: "plugin", version: $ver, channel: "stable",
+                description: "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lógicos, alarmes, botões interativos, prompt_reply, allowlist e roteamento sem alterar código",
+                artifacts: [
+                  { os: "linux", arch: "x86_64", filename: "0itocore-gates-telegram", external_url: ($base + "/0itocore-gates-telegram"), sha256: $lin_sha, size_bytes: $lin_sz },
+                  { os: "windows", arch: "x86_64", filename: "0itocore-gates-telegram.exe", external_url: ($base + "/0itocore-gates-telegram.exe"), sha256: $win_sha, size_bytes: $win_sz }
+                ]
+              }')
+            curl -fsS -X POST "https://upd.eiju.org/api/v1/releases/publish" \
+              -H "Authorization: Bearer ${RELEASEHUB_PUBLISH_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$PAYLOAD" || echo "Aviso: falha ao notificar upd.eiju.org (nao bloqueante)"
+          fi
