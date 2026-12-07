@@ -22,6 +22,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Executar Suite de Testes TDD
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo test --verbose
       - name: Compilar Binário Release (Linux x86_64)
         run: cargo build --release --bin 0itocore-gates-telegram
@@ -37,14 +39,12 @@ jobs:
           path: dist-linux/
 
   build-windows:
-    name: Testes & Build (Windows x86_64)
+    name: Build Release (Windows x86_64)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Executar Suite de Testes TDD
-        run: cargo test --verbose
       - name: Compilar Binário Release (Windows x86_64)
         run: cargo build --release --bin 0itocore-gates-telegram
       - name: Empacotar Artefatos Windows
