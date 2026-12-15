@@ -14,9 +14,34 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    name: Criar Tag de Release (GitHub Releases — Zero Actions Artifacts)
+    runs-on: ubuntu-latest
+    outputs:
+      pkg_ver: ${{ steps.meta.outputs.pkg_ver }}
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        env:
+          GH_TOKEN: ${{ secrets.VAULT_DEPLOY_TOKEN }}
+        run: |
+          PKG_VER=$(grep '^version =' Cargo.toml | head -n1 | cut -d'"' -f2)
+          TAG_NAME="0itocore-gates-telegram-v${PKG_VER}"
+          echo "pkg_ver=${PKG_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          gh release view "$TAG_NAME" --repo eijuito/eijuito.github.io >/dev/null 2>&1 \
+            || gh release create "$TAG_NAME" \
+                 --repo eijuito/eijuito.github.io \
+                 --title "0itocore-gates-telegram v${PKG_VER}" \
+                 --notes "Release automatizado de 0itocore-gates-telegram v${PKG_VER} (Linux x64, Windows x64)"
+
   build-linux:
     name: Testes & Build (Linux x86_64)
+    needs: [prepare-release]
     runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.pub.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -25,101 +50,70 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo test --verbose
-      - name: Compilar BinÃ¡rio Release (Linux x86_64)
+      - name: Compilar Binário Release (Linux x86_64)
         run: cargo build --release --bin 0itocore-gates-telegram
-      - name: Empacotar Artefatos Linux
+      - id: pub
+        name: Publicar Binário Linux x64 no GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.VAULT_DEPLOY_TOKEN }}
+          TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
         run: |
-          mkdir -p dist-linux
-          PKG_VER=$(grep '^version =' Cargo.toml | head -n1 | cut -d'"' -f2)
-          cp target/release/0itocore-gates-telegram dist-linux/0itocore-gates-telegram
-          cp target/release/0itocore-gates-telegram "dist-linux/0itocore-gates-telegram_v${PKG_VER}_linux_x64.bin"
-      - uses: actions/upload-artifact@v4
-        with:
-          retention-days: 1
-          name: telegram-linux-x64
-          path: dist-linux/
+          cp target/release/0itocore-gates-telegram 0itocore-gates-telegram
+          SHA=$(sha256sum 0itocore-gates-telegram | awk '{print $1}')
+          echo "sha256=${SHA}" >> "$GITHUB_OUTPUT"
+          gh release upload "$TAG_NAME" 0itocore-gates-telegram --repo eijuito/eijuito.github.io --clobber
 
   build-windows:
     name: Build Release (Windows x86_64)
+    needs: [prepare-release]
     runs-on: windows-latest
+    outputs:
+      sha256: ${{ steps.pub.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Compilar BinÃ¡rio Release (Windows x86_64)
+      - name: Compilar Binário Release (Windows x86_64)
         run: cargo build --release --bin 0itocore-gates-telegram
-      - name: Empacotar Artefatos Windows
+      - id: pub
+        name: Publicar Binário Windows x64 no GitHub Releases
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.VAULT_DEPLOY_TOKEN }}
+          TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
         run: |
-          New-Item -ItemType Directory -Path "dist-windows" -Force | Out-Null
-          $pkgVer = (Select-String -Path "Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
-          Copy-Item "target/release/0itocore-gates-telegram.exe" "dist-windows/0itocore-gates-telegram.exe"
-          Copy-Item "target/release/0itocore-gates-telegram.exe" "dist-windows/0itocore-gates-telegram_v${pkgVer}_windows_x64.exe"
-      - uses: actions/upload-artifact@v4
-        with:
-          retention-days: 1
-          name: telegram-windows-x64
-          path: dist-windows/
+          Copy-Item "target/release/0itocore-gates-telegram.exe" "0itocore-gates-telegram.exe"
+          $sha = (Get-FileHash "0itocore-gates-telegram.exe" -Algorithm SHA256).Hash.ToLower()
+          "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          gh release upload $env:TAG_NAME "0itocore-gates-telegram.exe" --repo eijuito/eijuito.github.io --clobber
 
   publish-vault:
     name: Public Vault & Catalog Distribution (Regra 10)
-    needs: [build-linux, build-windows]
+    needs: [prepare-release, build-linux, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: telegram-linux-x64
-          path: build
-      - uses: actions/download-artifact@v4
-        with:
-          name: telegram-windows-x64
-          path: build
       - uses: actions/checkout@v4
         with:
           repository: 'eijuito/eijuito.github.io'
           token: ${{ secrets.VAULT_DEPLOY_TOKEN }}
           path: 'public-vault'
-      - name: Publicar BinÃ¡rios no GitHub Releases, Metadados Leves e Notificar upd.eiju.org
+      - name: Atualizar SHA256SUMS, Docs e catalog.json
         env:
-          GH_TOKEN: ${{ secrets.VAULT_DEPLOY_TOKEN }}
-          RELEASEHUB_PUBLISH_TOKEN: ${{ secrets.RELEASEHUB_PUBLISH_TOKEN }}
+          PKG_VER: ${{ needs.prepare-release.outputs.pkg_ver }}
+          TAG_NAME: ${{ needs.prepare-release.outputs.tag_name }}
+          LIN_SHA: ${{ needs.build-linux.outputs.sha256 }}
+          WIN_SHA: ${{ needs.build-windows.outputs.sha256 }}
         run: |
-          PKG_VER=$(grep '^version =' Cargo.toml | head -n1 | cut -d'"' -f2)
           PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           REPO_NAME="0itocore-gates-telegram"
-          TAG_NAME="${REPO_NAME}-v${PKG_VER}"
           BASE_DL="https://github.com/eijuito/eijuito.github.io/releases/download/${TAG_NAME}"
 
-          LIN_SHA=$(sha256sum build/0itocore-gates-telegram | awk '{print $1}')
-          WIN_SHA=$(sha256sum build/0itocore-gates-telegram.exe | awk '{print $1}')
-          LIN_SZ=$(stat -c%s build/0itocore-gates-telegram)
-          WIN_SZ=$(stat -c%s build/0itocore-gates-telegram.exe)
-
-          # 1. Publica binÃ¡rios nos GitHub Releases (fora da branch main / Pages!)
-          gh release create "$TAG_NAME" \
-            build/0itocore-gates-telegram \
-            build/0itocore-gates-telegram.exe \
-            --repo eijuito/eijuito.github.io \
-            --title "$REPO_NAME v$PKG_VER" \
-            --notes "Release automatizado de $REPO_NAME v$PKG_VER (Linux x64, Windows x64)" \
-            || gh release upload "$TAG_NAME" \
-            build/0itocore-gates-telegram \
-            build/0itocore-gates-telegram.exe \
-            --repo eijuito/eijuito.github.io --clobber
-
-          # 2. Apenas metadados leves na branch main
           TARGET_DIR="public-vault/repo/$REPO_NAME"
           mkdir -p "$TARGET_DIR"
           [ -f README.md ] && cp README.md "$TARGET_DIR/README.md"
           [ -f SKILL.md ] && cp SKILL.md "$TARGET_DIR/SKILL.md"
-          printf "%s  0itocore-gates-telegram\n%s  0itocore-gates-telegram.exe\n" \
-            "$LIN_SHA" "$WIN_SHA" > "$TARGET_DIR/SHA256SUMS"
-
-          if [ ! -f "$TARGET_DIR/index.html" ] && [ -f "public-vault/repo/template-repo/index.html" ]; then
-            cp public-vault/repo/template-repo/index.html "$TARGET_DIR/index.html"
-            sed -i "s/\[NOME_DO_REPOSITORIO\]/$REPO_NAME/g" "$TARGET_DIR/index.html"
-          fi
+          printf "%s  0itocore-gates-telegram\n%s  0itocore-gates-telegram.exe\n" "$LIN_SHA" "$WIN_SHA" > "$TARGET_DIR/SHA256SUMS"
 
           CATALOG_FILE="public-vault/repo/catalog.json"
           jq --arg ver "$PKG_VER" \
@@ -134,7 +128,7 @@ jobs:
                 "pillar": "core",
                 "kind": "plugin",
                 "version": $ver,
-                "description": "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lÃ³gicos, alarmes, botÃµes interativos, prompt_reply, allowlist e roteamento sem alterar cÃ³digo",
+                "description": "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lógicos, alarmes, botões interativos, prompt_reply, allowlist e roteamento sem alterar código",
                 "windows_x64_url": ($base + "/0itocore-gates-telegram.exe"),
                 "windows_x64_sha256": $win_sha,
                 "linux_x64_url": ($base + "/0itocore-gates-telegram"),
@@ -145,28 +139,6 @@ jobs:
           git config user.name "AI Vault Bot"
           git config user.email "bot@eijuito.github.io"
           git add "repo/0itocore-gates-telegram" "repo/catalog.json"
-          git commit -m "chore(vault): publicar metadados 0itocore-gates-telegram v${PKG_VER} (binÃ¡rios em GitHub Releases)" || echo "Sem mudancas"
+          git commit -m "chore(vault): publicar metadados 0itocore-gates-telegram v${PKG_VER} (binários em GitHub Releases)" || echo "Sem mudancas"
           git pull --rebase origin main
           git push origin main
-
-          # 3. Notifica Control Plane permanente (https://upd.eiju.org)
-          if [ -n "$RELEASEHUB_PUBLISH_TOKEN" ]; then
-            PAYLOAD=$(jq -n \
-              --arg ver "$PKG_VER" --arg base "$BASE_DL" \
-              --arg lin_sha "$LIN_SHA" --argjson lin_sz "$LIN_SZ" \
-              --arg win_sha "$WIN_SHA" --argjson win_sz "$WIN_SZ" \
-              '{
-                app_id: "0itocore-gates-telegram",
-                name: "Telegram Gate (Bidirecional Declarativo)",
-                pillar: "core", kind: "plugin", version: $ver, channel: "stable",
-                description: "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lÃ³gicos, alarmes, botÃµes interativos, prompt_reply, allowlist e roteamento sem alterar cÃ³digo",
-                artifacts: [
-                  { os: "linux", arch: "x86_64", filename: "0itocore-gates-telegram", external_url: ($base + "/0itocore-gates-telegram"), sha256: $lin_sha, size_bytes: $lin_sz },
-                  { os: "windows", arch: "x86_64", filename: "0itocore-gates-telegram.exe", external_url: ($base + "/0itocore-gates-telegram.exe"), sha256: $win_sha, size_bytes: $win_sz }
-                ]
-              }')
-            curl -fsS -X POST "https://upd.eiju.org/api/v1/releases/publish" \
-              -H "Authorization: Bearer ${RELEASEHUB_PUBLISH_TOKEN}" \
-              -H "Content-Type: application/json" \
-              -d "$PAYLOAD" || echo "Aviso: falha ao notificar upd.eiju.org (nao bloqueante)"
-          fi
