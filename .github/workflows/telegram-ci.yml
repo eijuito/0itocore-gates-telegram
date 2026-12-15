@@ -1,4 +1,4 @@
-name: 0itocore-gates-telegram CI & Public Vault Distribution
+﻿name: 0itocore-gates-telegram CI & Public Vault Distribution
 
 on:
   push:
@@ -25,7 +25,7 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo test --verbose
-      - name: Compilar Binário Release (Linux x86_64)
+      - name: Compilar BinÃ¡rio Release (Linux x86_64)
         run: cargo build --release --bin 0itocore-gates-telegram
       - name: Empacotar Artefatos Linux
         run: |
@@ -35,6 +35,7 @@ jobs:
           cp target/release/0itocore-gates-telegram "dist-linux/0itocore-gates-telegram_v${PKG_VER}_linux_x64.bin"
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: telegram-linux-x64
           path: dist-linux/
 
@@ -45,7 +46,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Compilar Binário Release (Windows x86_64)
+      - name: Compilar BinÃ¡rio Release (Windows x86_64)
         run: cargo build --release --bin 0itocore-gates-telegram
       - name: Empacotar Artefatos Windows
         shell: pwsh
@@ -56,6 +57,7 @@ jobs:
           Copy-Item "target/release/0itocore-gates-telegram.exe" "dist-windows/0itocore-gates-telegram_v${pkgVer}_windows_x64.exe"
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: telegram-windows-x64
           path: dist-windows/
 
@@ -78,7 +80,7 @@ jobs:
           repository: 'eijuito/eijuito.github.io'
           token: ${{ secrets.VAULT_DEPLOY_TOKEN }}
           path: 'public-vault'
-      - name: Publicar Binários no GitHub Releases, Metadados Leves e Notificar upd.eiju.org
+      - name: Publicar BinÃ¡rios no GitHub Releases, Metadados Leves e Notificar upd.eiju.org
         env:
           GH_TOKEN: ${{ secrets.VAULT_DEPLOY_TOKEN }}
           RELEASEHUB_PUBLISH_TOKEN: ${{ secrets.RELEASEHUB_PUBLISH_TOKEN }}
@@ -94,7 +96,7 @@ jobs:
           LIN_SZ=$(stat -c%s build/0itocore-gates-telegram)
           WIN_SZ=$(stat -c%s build/0itocore-gates-telegram.exe)
 
-          # 1. Publica binários nos GitHub Releases (fora da branch main / Pages!)
+          # 1. Publica binÃ¡rios nos GitHub Releases (fora da branch main / Pages!)
           gh release create "$TAG_NAME" \
             build/0itocore-gates-telegram \
             build/0itocore-gates-telegram.exe \
@@ -132,7 +134,7 @@ jobs:
                 "pillar": "core",
                 "kind": "plugin",
                 "version": $ver,
-                "description": "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lógicos, alarmes, botões interativos, prompt_reply, allowlist e roteamento sem alterar código",
+                "description": "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lÃ³gicos, alarmes, botÃµes interativos, prompt_reply, allowlist e roteamento sem alterar cÃ³digo",
                 "windows_x64_url": ($base + "/0itocore-gates-telegram.exe"),
                 "windows_x64_sha256": $win_sha,
                 "linux_x64_url": ($base + "/0itocore-gates-telegram"),
@@ -143,7 +145,7 @@ jobs:
           git config user.name "AI Vault Bot"
           git config user.email "bot@eijuito.github.io"
           git add "repo/0itocore-gates-telegram" "repo/catalog.json"
-          git commit -m "chore(vault): publicar metadados 0itocore-gates-telegram v${PKG_VER} (binários em GitHub Releases)" || echo "Sem mudancas"
+          git commit -m "chore(vault): publicar metadados 0itocore-gates-telegram v${PKG_VER} (binÃ¡rios em GitHub Releases)" || echo "Sem mudancas"
           git pull --rebase origin main
           git push origin main
 
@@ -157,7 +159,7 @@ jobs:
                 app_id: "0itocore-gates-telegram",
                 name: "Telegram Gate (Bidirecional Declarativo)",
                 pillar: "core", kind: "plugin", version: $ver, channel: "stable",
-                description: "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lógicos, alarmes, botões interativos, prompt_reply, allowlist e roteamento sem alterar código",
+                description: "Gate bidirecional em Rust (SQLite WAL) para Telegram com canais lÃ³gicos, alarmes, botÃµes interativos, prompt_reply, allowlist e roteamento sem alterar cÃ³digo",
                 artifacts: [
                   { os: "linux", arch: "x86_64", filename: "0itocore-gates-telegram", external_url: ($base + "/0itocore-gates-telegram"), sha256: $lin_sha, size_bytes: $lin_sz },
                   { os: "windows", arch: "x86_64", filename: "0itocore-gates-telegram.exe", external_url: ($base + "/0itocore-gates-telegram.exe"), sha256: $win_sha, size_bytes: $win_sz }
