@@ -148,5 +148,8 @@ pub struct OutboundQueueItem {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SaveTokenRequest {
+    #[serde(default)]
     pub bot_token: String,
+    #[serde(default)]
+    pub bot_name: Option<String>,
 }

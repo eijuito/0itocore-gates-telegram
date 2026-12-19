@@ -45,11 +45,16 @@
     </header>
 
     <div class="card">
-      <div style="font-weight:600;margin-bottom:8px;">🔑 Bot Token (Salvo no <code>0itocore-gates-secrets</code>)</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div style="font-weight:600;">🔑 Bot Token &amp; Identidade (Salvo no <code>0itocore-gates-secrets</code>)</div>
+        <span id="tok-card-badge" class="badge badge-err">Token não configurado</span>
+      </div>
       <div class="row">
         <div class="field"><label>Telegram Bot Token (@BotFather)</label><input id="bot-tok" type="password" placeholder="123456789:AAH..." /></div>
-        <button class="btn btn-primary" onclick="saveToken()">Salvar no Cofre</button>
+        <div class="field" style="max-width:220px;"><label>Nome do Bot (opcional)</label><input id="bot-name" placeholder="Ex.: Yuna (auto via Telegram)" /></div>
+        <button class="btn btn-primary" onclick="saveToken()">Salvar</button>
       </div>
+      <div id="bot-meta-hint" class="muted" style="margin-top:6px;"></div>
     </div>
 
     <div class="card">
@@ -98,7 +103,7 @@
     <div class="card">
       <div style="font-weight:600;margin-bottom:8px;">🧪 Testar Envio</div>
       <div class="row">
-        <div class="field"><label>Canal Lógico</label><input id="t-ch" value="alerts.critical" /></div>
+        <div class="field"><label>Canal Lógico</label><select id="t-ch"><option value="">Nenhum canal cadastrado</option></select></div>
         <div class="field" style="max-width:140px;"><label>Severidade</label><select id="t-sev"><option value="info">info</option><option value="warn">warn</option><option value="critical">critical</option><option value="alarm">alarm</option></select></div>
         <div class="field"><label>Mensagem</label><input id="t-txt" value="Teste 0itocore-gates-telegram OK!" /></div>
         <button class="btn btn-primary" onclick="testSend()">Enviar Teste</button>
@@ -116,15 +121,46 @@
       const als = (await aR.json()).allowlist || [];
       const rts = (await rR.json()).routes || [];
 
-      document.getElementById('ver-badge').textContent = 'v' + (h.version || '0.1.0');
-      const tb = document.getElementById('tok-badge');
-      tb.className = 'badge ' + (h.token_configured ? 'badge-ok' : 'badge-err');
-      tb.textContent = h.token_configured ? `Bot Token OK (${h.token_backend})` : 'Token não configurado';
+      document.getElementById('ver-badge').textContent = 'v' + (h.version || '0.1.1');
+      const botLabel = h.bot_name
+        ? (h.telegram_bot_username ? `${h.bot_name} (@${h.telegram_bot_username})` : h.bot_name)
+        : (h.telegram_bot_username ? `@${h.telegram_bot_username}` : '');
+      const tokText = h.token_configured
+        ? `✅ Token salvo${botLabel ? ' · ' + botLabel : ''} (${h.token_backend})`
+        : 'Token não configurado';
+      for (const id of ['tok-badge', 'tok-card-badge']) {
+        const el = document.getElementById(id);
+        el.className = 'badge ' + (h.token_configured ? 'badge-ok' : 'badge-err');
+        el.textContent = tokText;
+      }
+      const tokInput = document.getElementById('bot-tok');
+      tokInput.placeholder = h.token_configured
+        ? '•••••••••••••••• (já salvo — cole apenas para substituir)'
+        : '123456789:AAH...';
+      const nameInput = document.getElementById('bot-name');
+      if (document.activeElement !== nameInput) {
+        nameInput.value = h.bot_custom_name || '';
+        nameInput.placeholder = h.telegram_bot_name
+          ? `Detectado: ${h.telegram_bot_name} (opcional substituir)`
+          : 'Ex.: Yuna';
+      }
+      document.getElementById('bot-meta-hint').textContent = h.token_configured
+        ? (botLabel ? `Bot ativo: ${botLabel} · Armazenamento: ${h.token_backend}` : `Token ativo (${h.token_backend}). Você pode definir um nome amigável acima.`)
+        : 'Cole o token gerado pelo @BotFather para ativar o envio e recebimento.';
 
       document.getElementById('ch-body').innerHTML = chs.length ? chs.map(c => `<tr>
         <td><code>${c.channel}</code></td><td>${c.chat_id}</td><td>${c.thread_id ?? '-'}</td>
         <td><button class="btn" onclick="delCh('${c.channel}')">🗑</button></td>
       </tr>`).join('') : '<tr><td colspan="4" class="muted">Nenhum canal configurado.</td></tr>';
+
+      const sel = document.getElementById('t-ch');
+      const prev = sel.value;
+      if (chs.length) {
+        sel.innerHTML = chs.map(c => `<option value="${c.channel}">${c.channel} (chat ${c.chat_id})</option>`).join('');
+        if (prev && chs.some(c => c.channel === prev)) sel.value = prev;
+      } else {
+        sel.innerHTML = '<option value="">Cadastre um canal lógico acima</option>';
+      }
 
       document.getElementById('al-body').innerHTML = als.length ? als.map(a => `<tr>
         <td><code>${a.entity_id}</code></td><td>${a.role}</td><td>${a.label || '-'}</td>
@@ -139,8 +175,11 @@
     }
 
     async function saveToken() {
-      const r = await fetch('api/v1/admin/token', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ bot_token: document.getElementById('bot-tok').value.trim() }) });
-      if (r.ok) { document.getElementById('bot-tok').value = ''; alert('Token salvo com sucesso!'); refreshAll(); } else alert(await r.text());
+      const tok = document.getElementById('bot-tok').value.trim();
+      const botName = document.getElementById('bot-name').value.trim();
+      const payload = { bot_token: tok, bot_name: botName };
+      const r = await fetch('api/v1/admin/token', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+      if (r.ok) { document.getElementById('bot-tok').value = ''; alert('Configuração do bot salva com sucesso!'); refreshAll(); } else alert(await r.text());
     }
     async function saveChannel() {
       const thr = document.getElementById('ch-thr').value.trim();

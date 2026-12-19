@@ -112,13 +112,33 @@ impl TelegramStore {
     }
 
     pub fn set_polling_offset(&self, offset: i64) -> Result<(), String> {
+        self.set_kv("polling_offset", &offset.to_string())
+    }
+
+    pub fn get_kv(&self, key: &str) -> Option<String> {
+        let Ok(conn) = self.conn.lock() else { return None };
+        conn.query_row("SELECT v FROM kv_state WHERE k = ?1", params![key], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()
+        .ok()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+    }
+
+    pub fn set_kv(&self, key: &str, value: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|_| "lock poisoned".to_string())?;
-        conn.execute(
-            "INSERT INTO kv_state (k, v) VALUES ('polling_offset', ?1)
-             ON CONFLICT(k) DO UPDATE SET v = excluded.v",
-            params![offset.to_string()],
-        )
-        .map_err(|e| e.to_string())?;
+        if value.trim().is_empty() {
+            conn.execute("DELETE FROM kv_state WHERE k = ?1", params![key])
+                .map_err(|e| e.to_string())?;
+        } else {
+            conn.execute(
+                "INSERT INTO kv_state (k, v) VALUES (?1, ?2)
+                 ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+                params![key, value.trim()],
+            )
+            .map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 

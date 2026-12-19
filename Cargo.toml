@@ -1,6 +1,6 @@
 [package]
 name = "telegram-gate"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["0ito Engineering <eijuito@users.noreply.github.com>"]
 description = "Gate bidirecional declarativo em Rust nativo para Telegram (canais lógicos, alarmes, botões interativos, prompt_reply, allowlist e roteamento sem alterar código)"

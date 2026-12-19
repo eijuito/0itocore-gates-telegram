@@ -75,8 +75,44 @@ async fn skill_handler() -> impl IntoResponse {
     )
 }
 
+async fn fetch_and_cache_bot_identity(state: &AppState, bot_token: &str) {
+    let url = format!(
+        "{}/bot{}/getMe",
+        state.telegram_api_base.trim_end_matches('/'),
+        bot_token
+    );
+    if let Ok(resp) = state
+        .http
+        .get(&url)
+        .timeout(std::time::Duration::from_secs(4))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(body) = resp.json::<serde_json::Value>().await {
+                if let Some(first_name) = body.pointer("/result/first_name").and_then(|v| v.as_str()) {
+                    let _ = state.store.set_kv("telegram_bot_name", first_name);
+                }
+                if let Some(username) = body.pointer("/result/username").and_then(|v| v.as_str()) {
+                    let _ = state.store.set_kv("telegram_bot_username", username);
+                }
+            }
+        }
+    }
+}
+
 async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let has_token = state.tokens.get_token(&state.http).await.is_some();
+    let token_opt = state.tokens.get_token(&state.http).await;
+    let has_token = token_opt.is_some();
+    if let Some(ref tok) = token_opt {
+        if state.store.get_kv("telegram_bot_name").is_none() {
+            fetch_and_cache_bot_identity(&state, tok).await;
+        }
+    }
+    let bot_custom_name = state.store.get_kv("bot_custom_name");
+    let telegram_bot_name = state.store.get_kv("telegram_bot_name");
+    let telegram_bot_username = state.store.get_kv("telegram_bot_username");
+    let effective_bot_name = bot_custom_name.clone().or_else(|| telegram_bot_name.clone());
     Json(json!({
         "status": "ok",
         "service": "0itocore-gates-telegram",
@@ -84,6 +120,10 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> impl IntoResponse
         "version": env!("CARGO_PKG_VERSION"),
         "token_configured": has_token,
         "token_backend": state.tokens.backend_name(),
+        "bot_name": effective_bot_name,
+        "bot_custom_name": bot_custom_name,
+        "telegram_bot_name": telegram_bot_name,
+        "telegram_bot_username": telegram_bot_username,
         "pending_outbound": state.store.count_pending_outbound(),
         "nexus_url": state.nexus_url,
         "skill_url": "/skill.md",
@@ -125,14 +165,42 @@ async fn save_token_handler(
     State(state): State<Arc<AppState>>,
     Json(req): Json<SaveTokenRequest>,
 ) -> impl IntoResponse {
-    match state.tokens.save_token(&state.http, &req.bot_token).await {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(json!({
-                "status": "saved",
-                "backend": state.tokens.backend_name()
-            })),
-        ),
+    let tok_trimmed = req.bot_token.trim();
+    if let Some(ref name) = req.bot_name {
+        if let Err(e) = state.store.set_kv("bot_custom_name", name) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e })));
+        }
+    }
+    if tok_trimmed.is_empty() {
+        // Permite salvar apenas o nome do bot se o token já estiver configurado
+        if req.bot_name.is_some() && state.tokens.get_token(&state.http).await.is_some() {
+            return (
+                StatusCode::OK,
+                Json(json!({
+                    "status": "saved",
+                    "backend": state.tokens.backend_name(),
+                    "bot_name": state.store.get_kv("bot_custom_name").or_else(|| state.store.get_kv("telegram_bot_name"))
+                })),
+            );
+        }
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "bot_token não pode ser vazio" })),
+        );
+    }
+    match state.tokens.save_token(&state.http, tok_trimmed).await {
+        Ok(()) => {
+            fetch_and_cache_bot_identity(&state, tok_trimmed).await;
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "status": "saved",
+                    "backend": state.tokens.backend_name(),
+                    "bot_name": state.store.get_kv("bot_custom_name").or_else(|| state.store.get_kv("telegram_bot_name")),
+                    "telegram_bot_username": state.store.get_kv("telegram_bot_username")
+                })),
+            )
+        }
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))),
     }
 }
